@@ -1,0 +1,1029 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>نظام إدارة المحل - مواتير المياه وقطع الغيار</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-firestore.js"></script>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        .card { transition: transform 0.2s; }
+        .card:hover { transform: translateY(-2px); }
+        .section { display: none; animation: fadeIn 0.3s; }
+        .section.active { display: block; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        .stock-zero { background: #fee2e2 !important; color: #b91c1c !important; font-weight: bold; }
+        .stock-low { background: #fef3c7 !important; color: #92400e !important; font-weight: bold; }
+        .nav-btn { transition: all 0.2s; }
+        .nav-btn.active { background: #dbeafe; color: #1e40af; font-weight: 700; border-left: 4px solid #2563eb; }
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: #f1f1f1; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+        /* Mobile Sidebar */
+        #sidebar { transition: transform 0.3s ease; }
+        @media (max-width: 1024px) {
+            #sidebar { position: fixed; top: 0; right: 0; height: 100vh; z-index: 60; transform: translateX(100%); width: 260px; }
+            #sidebar.open { transform: translateX(0); }
+            #overlay { display: none; }
+            #overlay.active { display: block; }
+        }
+        @media (min-width: 1025px) {
+            #sidebar { transform: translateX(0) !important; position: sticky; top: 0; height: 100vh; }
+            #overlay { display: none !important; }
+            #menuBtn { display: none !important; }
+        }
+        /* Autocomplete dropdown */
+        .autocomplete-items {
+            position: absolute; border: 1px solid #d4d4d4; border-bottom: none;
+            border-top: none; z-index: 99; top: 100%; right: 0; left: 0;
+            max-height: 200px; overflow-y: auto; background: white;
+            border-radius: 0 0 8px 8px; box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+        .autocomplete-items div {
+            padding: 10px; cursor: pointer; border-bottom: 1px solid #d4d4d4;
+        }
+        .autocomplete-items div:hover { background-color: #e9e9e9; }
+        .autocomplete-active { background-color: #3b82f6 !important; color: white; }
+        .relative-wrap { position: relative; }
+    </style>
+</head>
+<body class="bg-gray-100">
+
+<!-- Overlay for mobile sidebar -->
+<div id="overlay" onclick="toggleSidebar()" class="fixed inset-0 bg-black bg-opacity-50 z-50 hidden"></div>
+
+<!-- ==================== شاشة تسجيل الدخول ==================== -->
+<div id="loginScreen" class="min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-blue-900 to-blue-600">
+    <div class="bg-white p-6 sm:p-8 rounded-2xl shadow-2xl w-full max-w-md">
+        <div class="text-center mb-6">
+            <div class="w-16 h-16 sm:w-20 sm:h-20 bg-blue-100 rounded-full flex items-center justify-center mx-auto mb-4 text-3xl sm:text-4xl">⚡</div>
+            <h1 class="text-xl sm:text-2xl font-bold text-gray-800">نظام إدارة المحل</h1>
+            <p class="text-gray-500 text-sm mt-1">مواتير المياه وقطع الغيار</p>
+        </div>
+        <div id="loginForm">
+            <h2 class="text-lg font-semibold mb-4 text-center text-gray-700">تسجيل الدخول</h2>
+            <input type="email" id="email" placeholder="البريد الإلكتروني" class="w-full p-3 border border-gray-300 rounded-lg mb-3 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-200">
+            <input type="password" id="password" placeholder="كلمة المرور" class="w-full p-3 border border-gray-300 rounded-lg mb-4 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-200">
+            <button onclick="login()" class="w-full bg-blue-600 text-white p-3 rounded-lg hover:bg-blue-700 transition font-semibold shadow-lg">دخول</button>
+            <p class="text-center mt-4 text-sm text-gray-600">مش ليك حساب؟ <a href="#" onclick="toggleAuth()" class="text-blue-600 font-semibold hover:underline">إنشاء حساب جديد</a></p>
+        </div>
+        <div id="registerForm" class="hidden">
+            <h2 class="text-lg font-semibold mb-4 text-center text-gray-700">إنشاء حساب جديد</h2>
+            <input type="email" id="regEmail" placeholder="البريد الإلكتروني" class="w-full p-3 border border-gray-300 rounded-lg mb-3 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-200">
+            <input type="password" id="regPassword" placeholder="كلمة المرور (6 أحرف على الأقل)" class="w-full p-3 border border-gray-300 rounded-lg mb-4 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-200">
+            <button onclick="register()" class="w-full bg-green-600 text-white p-3 rounded-lg hover:bg-green-700 transition font-semibold shadow-lg">إنشاء حساب</button>
+            <p class="text-center mt-4 text-sm text-gray-600">عندك حساب؟ <a href="#" onclick="toggleAuth()" class="text-blue-600 font-semibold hover:underline">تسجيل الدخول</a></p>
+        </div>
+    </div>
+</div>
+
+<!-- ==================== التطبيق الرئيسي ==================== -->
+<div id="appScreen" class="hidden flex min-h-screen">
+
+    <!-- Sidebar -->
+    <aside id="sidebar" class="w-64 bg-white shadow-lg flex flex-col h-screen z-50">
+        <div class="p-4 sm:p-6 border-b flex justify-between items-center">
+            <div>
+                <div class="text-2xl sm:text-3xl mb-1">⚡</div>
+                <h1 class="text-base sm:text-lg font-bold text-blue-800">نظام المحل</h1>
+            </div>
+            <button onclick="toggleSidebar()" class="lg:hidden text-gray-500 text-xl">✕</button>
+        </div>
+        <nav class="flex-1 p-3 sm:p-4 space-y-1 sm:space-y-2 overflow-y-auto">
+            <button onclick="showSection('dashboard')" id="nav-dashboard" class="nav-btn active w-full text-right px-3 sm:px-4 py-2 sm:py-3 rounded-lg flex items-center gap-2 sm:gap-3 hover:bg-gray-50 text-sm sm:text-base">
+                <span class="text-lg sm:text-xl">📊</span> <span class="font-semibold">الرئيسية</span>
+            </button>
+            <button onclick="showSection('sales')" id="nav-sales" class="nav-btn w-full text-right px-3 sm:px-4 py-2 sm:py-3 rounded-lg flex items-center gap-2 sm:gap-3 hover:bg-gray-50 text-sm sm:text-base">
+                <span class="text-lg sm:text-xl">🛒</span> <span class="font-semibold">المبيعات</span>
+            </button>
+            <button onclick="showSection('purchases')" id="nav-purchases" class="nav-btn w-full text-right px-3 sm:px-4 py-2 sm:py-3 rounded-lg flex items-center gap-2 sm:gap-3 hover:bg-gray-50 text-sm sm:text-base">
+                <span class="text-lg sm:text-xl">📥</span> <span class="font-semibold">المشتريات</span>
+            </button>
+            <button onclick="showSection('inventory')" id="nav-inventory" class="nav-btn w-full text-right px-3 sm:px-4 py-2 sm:py-3 rounded-lg flex items-center gap-2 sm:gap-3 hover:bg-gray-50 text-sm sm:text-base">
+                <span class="text-lg sm:text-xl">📦</span> <span class="font-semibold">المخزون</span>
+            </button>
+            <button onclick="showSection('reports')" id="nav-reports" class="nav-btn w-full text-right px-3 sm:px-4 py-2 sm:py-3 rounded-lg flex items-center gap-2 sm:gap-3 hover:bg-gray-50 text-sm sm:text-base">
+                <span class="text-lg sm:text-xl">📄</span> <span class="font-semibold">التقارير</span>
+            </button>
+        </nav>
+        <div class="p-3 sm:p-4 border-t space-y-1 sm:space-y-2">
+            <button onclick="showSection('settings')" id="nav-settings" class="nav-btn w-full text-right px-3 sm:px-4 py-2 sm:py-3 rounded-lg flex items-center gap-2 sm:gap-3 hover:bg-gray-50 text-sm sm:text-base">
+                <span class="text-lg sm:text-xl">⚙️</span> <span class="font-semibold">الإعدادات</span>
+            </button>
+            <button onclick="logout()" class="w-full text-right px-3 sm:px-4 py-2 sm:py-3 rounded-lg flex items-center gap-2 sm:gap-3 text-red-600 hover:bg-red-50 font-semibold text-sm sm:text-base">
+                <span class="text-lg sm:text-xl">🚪</span> خروج
+            </button>
+        </div>
+    </aside>
+
+    <!-- Main Content -->
+    <main class="flex-1 bg-gray-100 overflow-y-auto min-h-screen w-full">
+        <!-- Mobile Header -->
+        <div class="lg:hidden bg-white shadow-sm p-3 flex items-center justify-between sticky top-0 z-40">
+            <button id="menuBtn" onclick="toggleSidebar()" class="text-2xl text-gray-700 p-1">☰</button>
+            <h1 class="text-base font-bold text-blue-800">⚡ نظام المحل</h1>
+            <div class="w-8"></div>
+        </div>
+
+        <div class="p-3 sm:p-4 lg:p-6">
+
+        <!-- -------------------- الرئيسية -------------------- -->
+        <div id="section-dashboard" class="section active">
+            <div class="grid grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4 mb-4 sm:mb-6">
+                <div class="card bg-white p-3 sm:p-5 rounded-xl shadow-md border-r-4 border-blue-500">
+                    <p class="text-gray-500 text-xs sm:text-sm">مبيعات اليوم</p>
+                    <p class="text-lg sm:text-2xl font-bold text-blue-600 mt-1" id="dashToday">0 ج.م</p>
+                </div>
+                <div class="card bg-white p-3 sm:p-5 rounded-xl shadow-md border-r-4 border-green-500">
+                    <p class="text-gray-500 text-xs sm:text-sm">مبيعات الشهر</p>
+                    <p class="text-lg sm:text-2xl font-bold text-green-600 mt-1" id="dashMonth">0 ج.م</p>
+                </div>
+                <div class="card bg-white p-3 sm:p-5 rounded-xl shadow-md border-r-4 border-purple-500">
+                    <p class="text-gray-500 text-xs sm:text-sm">أرباح السنة</p>
+                    <p class="text-lg sm:text-2xl font-bold text-purple-600 mt-1" id="dashYear">0 ج.م</p>
+                </div>
+                <div class="card bg-white p-3 sm:p-5 rounded-xl shadow-md border-r-4 border-orange-500">
+                    <p class="text-gray-500 text-xs sm:text-sm">إجمالي المشتريات</p>
+                    <p class="text-lg sm:text-2xl font-bold text-orange-600 mt-1" id="dashPurchases">0 ج.م</p>
+                </div>
+                <div class="card bg-white p-3 sm:p-5 rounded-xl shadow-md border-r-4 border-pink-500 col-span-2 lg:col-span-1">
+                    <p class="text-gray-500 text-xs sm:text-sm">إجمالي الأرباح</p>
+                    <p class="text-lg sm:text-2xl font-bold text-pink-600 mt-1" id="dashProfit">0 ج.م</p>
+                </div>
+            </div>
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6 mb-4 sm:mb-6">
+                <div class="bg-white p-3 sm:p-5 rounded-xl shadow-md">
+                    <h3 class="font-bold text-gray-700 mb-2 sm:mb-3 text-sm sm:text-base">📈 الأرباح الشهرية</h3>
+                    <div class="overflow-x-auto">
+                        <canvas id="chartProfit" height="120" class="min-w-[300px]"></canvas>
+                    </div>
+                </div>
+                <div class="bg-white p-3 sm:p-5 rounded-xl shadow-md">
+                    <h3 class="font-bold text-gray-700 mb-2 sm:mb-3 text-sm sm:text-base">📊 توزيع المخزون</h3>
+                    <div class="overflow-x-auto flex justify-center">
+                        <canvas id="chartStock" height="120" class="min-w-[200px] max-w-[300px]"></canvas>
+                    </div>
+                </div>
+            </div>
+            <div class="bg-white p-3 sm:p-5 rounded-xl shadow-md mb-4 sm:mb-6">
+                <h3 class="font-bold text-gray-700 mb-2 sm:mb-3 text-sm sm:text-base">🔥 أكثر 5 أصناف مبيعًا</h3>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-xs sm:text-sm min-w-[400px]">
+                        <thead class="bg-gray-50"><tr><th class="p-2 sm:p-3 text-right">الصنف</th><th class="p-2 sm:p-3 text-right">القسم</th><th class="p-2 sm:p-3 text-center">الكمية</th></tr></thead>
+                        <tbody id="topProductsBody"></tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="bg-white p-3 sm:p-5 rounded-xl shadow-md">
+                <h3 class="font-bold text-gray-700 mb-2 sm:mb-3 text-sm sm:text-base">⚠️ تنبيهات المخزون</h3>
+                <div id="alertsBox" class="space-y-2"></div>
+            </div>
+        </div>
+
+        <!-- -------------------- الإعدادات -------------------- -->
+        <div id="section-settings" class="section">
+            <div class="max-w-2xl mx-auto space-y-4 sm:space-y-6">
+                <div class="bg-white p-4 sm:p-6 rounded-xl shadow-md">
+                    <h2 class="text-base sm:text-lg font-bold text-gray-800 mb-4 flex items-center gap-2">🔐 تغيير كلمة المرور</h2>
+                    <input type="password" id="currentPass" placeholder="كلمة المرور الحالية" class="w-full p-2 sm:p-3 border rounded-lg mb-3 focus:ring-2 focus:ring-blue-200 outline-none">
+                    <input type="password" id="newPass" placeholder="كلمة المرور الجديدة" class="w-full p-2 sm:p-3 border rounded-lg mb-3 focus:ring-2 focus:ring-blue-200 outline-none">
+                    <input type="password" id="confirmNewPass" placeholder="تأكيد كلمة المرور الجديدة" class="w-full p-2 sm:p-3 border rounded-lg mb-4 focus:ring-2 focus:ring-blue-200 outline-none">
+                    <button onclick="changePassword()" class="w-full bg-blue-600 text-white p-2 sm:p-3 rounded-lg hover:bg-blue-700 font-semibold shadow text-sm sm:text-base">💾 حفظ كلمة المرور الجديدة</button>
+                </div>
+                <div class="bg-white p-4 sm:p-6 rounded-xl shadow-md border border-red-200">
+                    <h2 class="text-base sm:text-lg font-bold text-red-700 mb-4 flex items-center gap-2">🗑️ حذف كل البيانات</h2>
+                    <p class="text-gray-600 text-xs sm:text-sm mb-4">هتحذف كل المبيعات والمشتريات والمخزون. الحساب هيفضل موجود.</p>
+                    <button onclick="deleteAllData()" class="w-full bg-orange-500 text-white p-2 sm:p-3 rounded-lg hover:bg-orange-600 font-semibold shadow text-sm sm:text-base">⚠️ حذف كل البيانات</button>
+                </div>
+                <div class="bg-white p-4 sm:p-6 rounded-xl shadow-md border border-red-300">
+                    <h2 class="text-base sm:text-lg font-bold text-red-700 mb-4 flex items-center gap-2">❌ حذف الحساب نهائياً</h2>
+                    <p class="text-gray-600 text-xs sm:text-sm mb-4">هتحذف الحساب وكل البيانات من السحابة. العملية لا رجوع فيها!</p>
+                    <button onclick="deleteAccount()" class="w-full bg-red-600 text-white p-2 sm:p-3 rounded-lg hover:bg-red-700 font-semibold shadow text-sm sm:text-base">🚫 حذف الحساب نهائياً</button>
+                </div>
+            </div>
+        </div>
+
+<script>
+// ==================== Firebase ====================
+const firebaseConfig = {
+    apiKey: "AIzaSyC1jwdKG42AJCst6gwqIYGh0LVnDPSsnRw",
+    authDomain: "moto-data-18923.firebaseapp.com",
+    projectId: "moto-data-18923",
+    storageBucket: "moto-data-18923.firebasestorage.app",
+    messagingSenderId: "648499103813",
+    appId: "1:648499103813:web:ad4d52307274f5d76a3b2c",
+    measurementId: "G-JD30P1NSE8"
+};
+firebase.initializeApp(firebaseConfig);
+const auth = firebase.auth();
+const db = firebase.firestore();
+let userId = null;
+let chartProfit = null, chartStock = null;
+
+// ==================== Auth ====================
+auth.onAuthStateChanged(user => {
+    if (user) {
+        userId = user.uid;
+        document.getElementById('loginScreen').classList.add('hidden');
+        document.getElementById('appScreen').classList.remove('hidden');
+        showSection('dashboard');
+        loadDashboard();
+    } else {
+        userId = null;
+        document.getElementById('loginScreen').classList.remove('hidden');
+        document.getElementById('appScreen').classList.add('hidden');
+    }
+});
+
+function toggleAuth() {
+    document.getElementById('loginForm').classList.toggle('hidden');
+    document.getElementById('registerForm').classList.toggle('hidden');
+}
+
+function login() {
+    const btn = document.querySelector('#loginForm button');
+    const orig = btn.innerHTML;
+    btn.innerHTML = 'جاري الدخول...';
+    auth.signInWithEmailAndPassword(document.getElementById('email').value, document.getElementById('password').value)
+        .catch(err => { alert(err.message); btn.innerHTML = orig; });
+}
+
+function register() {
+    const btn = document.querySelector('#registerForm button');
+    const orig = btn.innerHTML;
+    btn.innerHTML = 'جاري الإنشاء...';
+    auth.createUserWithEmailAndPassword(document.getElementById('regEmail').value, document.getElementById('regPassword').value)
+        .catch(err => { alert(err.message); btn.innerHTML = orig; });
+}
+
+function logout() { auth.signOut(); }
+
+// ==================== Sidebar ====================
+function toggleSidebar() {
+    const sb = document.getElementById('sidebar');
+    const ov = document.getElementById('overlay');
+    sb.classList.toggle('open');
+    ov.classList.toggle('active');
+}
+
+// ==================== Navigation ====================
+function showSection(id) {
+    document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
+    document.getElementById('section-' + id).classList.add('active');
+    document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+    const nav = document.getElementById('nav-' + id);
+    if (nav) nav.classList.add('active');
+    if (window.innerWidth < 1025) toggleSidebar();
+    if (id === 'dashboard') loadDashboard();
+    if (id === 'sales') { resetSaleForm(); loadSalesList(); }
+    if (id === 'purchases') { resetPurchaseForm(); loadPurchasesList(); }
+    if (id === 'inventory') { loadInventory(); showInvTab('motors'); document.getElementById('invSearch').value=''; }
+    if (id === 'reports') { 
+        document.getElementById('rYear').value = new Date().getFullYear(); 
+        document.getElementById('rMonth').value = new Date().toISOString().slice(0,7); 
+    }
+}
+
+// ==================== Dashboard ====================
+async function loadDashboard() {
+    if (!userId) return;
+    const today = new Date().toISOString().split('T')[0];
+    const currentMonth = today.slice(0,7);
+    const currentYear = today.slice(0,4);
+
+    let todaySales = 0, monthSales = 0, yearProfit = 0, totalProfit = 0;
+    const monthlyProfit = {};
+    const productSales = {};
+
+    const sSnap = await db.collection('users').doc(userId).collection('sales').get();
+    sSnap.forEach(doc => {
+        const d = doc.data();
+        if (d.date === today) todaySales += d.total || 0;
+        if (d.month === currentMonth) {
+            monthSales += d.total || 0;
+            totalProfit += d.profit || 0;
+        }
+        if (d.month && d.month.startsWith(currentYear)) {
+            yearProfit += d.profit || 0;
+        }
+        monthlyProfit[d.month] = (monthlyProfit[d.month] || 0) + (d.profit || 0);
+        productSales[d.product] = (productSales[d.product] || 0) + (d.quantity || 0);
+    });
+
+    document.getElementById('dashToday').textContent = todaySales.toLocaleString() + ' ج.م';
+    document.getElementById('dashMonth').textContent = monthSales.toLocaleString() + ' ج.م';
+    document.getElementById('dashYear').textContent = yearProfit.toLocaleString() + ' ج.م';
+    document.getElementById('dashProfit').textContent = totalProfit.toLocaleString() + ' ج.م';
+
+    let purTotal = 0;
+    const pSnap = await db.collection('users').doc(userId).collection('purchases').get();
+    pSnap.forEach(doc => { const d = doc.data(); purTotal += (d.quantity * d.buyPrice) || 0; });
+    document.getElementById('dashPurchases').textContent = purTotal.toLocaleString() + ' ج.م';
+
+    const sorted = Object.entries(productSales).sort((a,b) => b[1]-a[1]).slice(0,5);
+    document.getElementById('topProductsBody').innerHTML = sorted.map(([name,qty]) =>
+        `<tr class="border-b"><td class="p-2 sm:p-3">${name}</td><td class="p-2 sm:p-3">-</td><td class="p-2 sm:p-3 text-center font-bold text-blue-600">${qty}</td></tr>`
+    ).join('') || '<tr><td colspan="3" class="p-4 text-center text-gray-500">لا يوجد بيانات</td></tr>';
+
+    let alerts = '';
+    const mSnap = await db.collection('users').doc(userId).collection('motors').orderBy('name').get();
+    const spSnap = await db.collection('users').doc(userId).collection('spareParts').orderBy('name').get();
+    let stockMotors = 0, stockParts = 0;
+    mSnap.forEach(doc => {
+        const d = doc.data(); stockMotors += d.remaining || 0;
+        if (d.remaining === 0) alerts += `<div class="bg-red-100 text-red-700 p-2 sm:p-3 rounded-lg border-r-4 border-red-500 text-xs sm:text-sm">❌ <b>${d.name}</b> (مواتير) خلص من المخزون</div>`;
+        else if (d.remaining <= 3) alerts += `<div class="bg-yellow-100 text-yellow-700 p-2 sm:p-3 rounded-lg border-r-4 border-yellow-500 text-xs sm:text-sm">⚠️ <b>${d.name}</b> (مواتير) باقي ${d.remaining} فقط</div>`;
+    });
+    spSnap.forEach(doc => {
+        const d = doc.data(); stockParts += d.remaining || 0;
+        if (d.remaining === 0) alerts += `<div class="bg-red-100 text-red-700 p-2 sm:p-3 rounded-lg border-r-4 border-red-500 text-xs sm:text-sm">❌ <b>${d.name}</b> (قطع غيار) خلص من المخزون</div>`;
+        else if (d.remaining <= 3) alerts += `<div class="bg-yellow-100 text-yellow-700 p-2 sm:p-3 rounded-lg border-r-4 border-yellow-500 text-xs sm:text-sm">⚠️ <b>${d.name}</b> (قطع غيار) باقي ${d.remaining} فقط</div>`;
+    });
+    document.getElementById('alertsBox').innerHTML = alerts || '<div class="bg-green-100 text-green-700 p-2 sm:p-3 rounded-lg border-r-4 border-green-500 text-xs sm:text-sm">✅ المخزون ممتاز، لا يوجد تنبيهات</div>';
+
+    if (chartProfit) chartProfit.destroy();
+    if (chartStock) chartStock.destroy();
+    const months = Object.keys(monthlyProfit).sort();
+    chartProfit = new Chart(document.getElementById('chartProfit'), {
+        type: 'bar',
+        data: { labels: months, datasets: [{ label: 'الأرباح', data: months.map(m => monthlyProfit[m]), backgroundColor: '#3b82f6', borderRadius: 6 }] },
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true } } }
+    });
+    chartStock = new Chart(document.getElementById('chartStock'), {
+        type: 'doughnut',
+        data: { labels: ['مواتير', 'قطع غيار'], datasets: [{ data: [stockMotors, stockParts], backgroundColor: ['#3b82f6', '#10b981'], borderWidth: 0 }] },
+        options: { responsive: true, maintainAspectRatio: false, cutout: '60%' }
+    });
+}
+
+// ==================== Settings ====================
+async function changePassword() {
+    const current = document.getElementById('currentPass').value;
+    const newPass = document.getElementById('newPass').value;
+    const confirm = document.getElementById('confirmNewPass').value;
+    if (!current || !newPass || !confirm) { alert('اكمل كل الحقول'); return; }
+    if (newPass !== confirm) { alert('كلمات المرور الجديدة مش متطابقة'); return; }
+    if (newPass.length < 6) { alert('كلمة المرور لازم 6 أحرف على الأقل'); return; }
+    
+    const user = auth.currentUser;
+    const credential = firebase.auth.EmailAuthProvider.credential(user.email, current);
+    try {
+        await user.reauthenticateWithCredential(credential);
+        await user.updatePassword(newPass);
+        alert('✅ تم تغيير كلمة المرور');
+        document.getElementById('currentPass').value = '';
+        document.getElementById('newPass').value = '';
+        document.getElementById('confirmNewPass').value = '';
+    } catch (e) { alert('خطأ: ' + e.message); }
+}
+
+async function deleteAllData() {
+    if (!confirm('⚠️ هتحذف كل المبيعات والمشتريات والمخزون! متأكد؟')) return;
+    if (!confirm('تأكيد نهائي؟ العملية لا رجوع فيها!')) return;
+    const cols = ['sales', 'purchases', 'motors', 'spareParts'];
+    for (const col of cols) {
+        const snap = await db.collection('users').doc(userId).collection(col).get();
+        const batch = db.batch();
+        snap.forEach(doc => batch.delete(doc.ref));
+        if (!snap.empty) await batch.commit();
+    }
+    alert('✅ تم حذف كل البيانات');
+    loadDashboard();
+}
+
+async function deleteAccount() {
+    if (!confirm('❌ هتحذف الحساب نهائياً من السحابة! متأكد؟')) return;
+    if (!confirm('تأكيد نهائي؟ مش هتقدر ترجع الحساب تاني!')) return;
+    try {
+        await deleteAllData();
+        await auth.currentUser.delete();
+        alert('تم حذف الحساب');
+    } catch (e) { alert('خطأ: ' + e.message); }
+}
+</script>        <!-- -------------------- المبيعات -------------------- -->
+        <div id="section-sales" class="section">
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6">
+                <div class="bg-white p-4 sm:p-5 rounded-xl shadow-md lg:col-span-1">
+                    <h2 class="text-base sm:text-lg font-bold text-gray-800 mb-4">📝 تسجيل بيعة جديدة</h2>
+                    <input type="date" id="sDate" class="w-full p-2 border rounded-lg mb-3 focus:ring-2 focus:ring-blue-200 focus:border-blue-500 outline-none text-sm">
+                    <select id="sCategory" class="w-full p-2 border rounded-lg mb-3 focus:ring-2 focus:ring-blue-200 outline-none text-sm" onchange="onSaleCatChange()">
+                        <option value="">اختر القسم</option>
+                        <option value="motors">🛠️ مواتير</option>
+                        <option value="spareParts">🔧 قطع غيار</option>
+                    </select>
+                    
+                    <!-- Smart Search -->
+                    <div class="relative-wrap mb-3">
+                        <input type="text" id="sProductSearch" placeholder="اكتب اسم الصنف..." autocomplete="off" 
+                            class="w-full p-2 border rounded-lg focus:ring-2 focus:ring-blue-200 outline-none text-sm" 
+                            oninput="filterSaleProducts()" onfocus="showSaleDropdown()">
+                        <div id="sProductDropdown" class="autocomplete-items hidden"></div>
+                        <input type="hidden" id="sProductId">
+                        <input type="hidden" id="sProductName">
+                        <input type="hidden" id="sProductBuy">
+                        <input type="hidden" id="sProductRemaining">
+                    </div>
+
+                    <input type="number" id="sQty" placeholder="الكمية" min="1" class="w-full p-2 border rounded-lg mb-3 focus:ring-2 focus:ring-blue-200 outline-none text-sm" oninput="calcSaleTotal()">
+                    <input type="number" id="sPrice" placeholder="سعر البيع" class="w-full p-2 border rounded-lg mb-3 focus:ring-2 focus:ring-blue-200 outline-none text-sm" oninput="calcSaleTotal()">
+                    <input type="text" id="sBuyer" placeholder="نوع المشتري" class="w-full p-2 border rounded-lg mb-3 focus:ring-2 focus:ring-blue-200 outline-none text-sm">
+                    <div class="bg-blue-50 p-3 rounded-lg mb-3 flex justify-between items-center">
+                        <span class="text-gray-600 text-sm">الإجمالي:</span>
+                        <span class="font-bold text-blue-700 text-base sm:text-lg" id="sTotalDisplay">0 ج.م</span>
+                    </div>
+                    <button onclick="saveSale()" class="w-full bg-blue-600 text-white p-2 sm:p-3 rounded-lg hover:bg-blue-700 font-semibold shadow mb-2 text-sm sm:text-base">💾 حفظ البيعة</button>
+                    <button onclick="resetSaleForm()" class="w-full bg-gray-200 text-gray-700 p-2 rounded-lg hover:bg-gray-300 text-xs sm:text-sm">🔄 تنظيف الفورم</button>
+                </div>
+                <div class="bg-white p-4 sm:p-5 rounded-xl shadow-md lg:col-span-2">
+                    <h2 class="text-base sm:text-lg font-bold text-gray-800 mb-4">📋 سجل المبيعات</h2>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-xs sm:text-sm min-w-[500px]">
+                            <thead class="bg-gray-50"><tr><th class="p-2 sm:p-3 text-right">التاريخ</th><th class="p-2 sm:p-3 text-right">الصنف</th><th class="p-2 sm:p-3">كمية</th><th class="p-2 sm:p-3">سعر</th><th class="p-2 sm:p-3">إجمالي</th><th class="p-2 sm:p-3">ربح</th><th class="p-2 sm:p-3">إجراء</th></tr></thead>
+                            <tbody id="salesTableBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- -------------------- المشتريات -------------------- -->
+        <div id="section-purchases" class="section">
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6">
+                <div class="bg-white p-4 sm:p-5 rounded-xl shadow-md lg:col-span-1">
+                    <h2 class="text-base sm:text-lg font-bold text-gray-800 mb-4">📥 تسجيل مشتريات جديدة</h2>
+                    <input type="date" id="pDate" class="w-full p-2 border rounded-lg mb-3 focus:ring-2 focus:ring-green-200 outline-none text-sm">
+                    <select id="pCategory" class="w-full p-2 border rounded-lg mb-3 focus:ring-2 focus:ring-green-200 outline-none text-sm" onchange="loadPurchaseProducts()">
+                        <option value="">اختر القسم</option>
+                        <option value="motors">🛠️ مواتير</option>
+                        <option value="spareParts">🔧 قطع غيار</option>
+                    </select>
+                    <select id="pExisting" class="w-full p-2 border rounded-lg mb-2 focus:ring-2 focus:ring-green-200 outline-none text-sm" onchange="fillPurchaseExisting()">
+                        <option value="">📦 اختر من المخزون (أو اكتب جديد)</option>
+                    </select>
+                    <input type="text" id="pNewName" placeholder="أو اكتب اسم صنف جديد" class="w-full p-2 border rounded-lg mb-3 focus:ring-2 focus:ring-green-200 outline-none text-sm">
+                    <input type="number" id="pQty" placeholder="الكمية" min="1" class="w-full p-2 border rounded-lg mb-3 focus:ring-2 focus:ring-green-200 outline-none text-sm">
+                    <input type="number" id="pBuyPrice" placeholder="سعر الشراء" class="w-full p-2 border rounded-lg mb-3 focus:ring-2 focus:ring-green-200 outline-none text-sm">
+                    <input type="number" id="pSellPrice" placeholder="سعر البيع" class="w-full p-2 border rounded-lg mb-3 focus:ring-2 focus:ring-green-200 outline-none text-sm">
+                    <input type="text" id="pSupplier" placeholder="المورد" class="w-full p-2 border rounded-lg mb-3 focus:ring-2 focus:ring-green-200 outline-none text-sm">
+                    <input type="text" id="pMobina" placeholder="الموبينة (للمواتير)" class="w-full p-2 border rounded-lg mb-3 focus:ring-2 focus:ring-green-200 outline-none text-sm">
+                    <input type="text" id="pMaxDawr" placeholder="أقصى دور (للمواتير)" class="w-full p-2 border rounded-lg mb-3 focus:ring-2 focus:ring-green-200 outline-none text-sm">
+                    <button onclick="savePurchase()" class="w-full bg-green-600 text-white p-2 sm:p-3 rounded-lg hover:bg-green-700 font-semibold shadow mb-2 text-sm sm:text-base">💾 حفظ المشتريات</button>
+                    <button onclick="resetPurchaseForm()" class="w-full bg-gray-200 text-gray-700 p-2 rounded-lg hover:bg-gray-300 text-xs sm:text-sm">🔄 تنظيف الفورم</button>
+                </div>
+                <div class="bg-white p-4 sm:p-5 rounded-xl shadow-md lg:col-span-2">
+                    <h2 class="text-base sm:text-lg font-bold text-gray-800 mb-4">📋 سجل المشتريات</h2>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-xs sm:text-sm min-w-[500px]">
+                            <thead class="bg-gray-50"><tr><th class="p-2 sm:p-3 text-right">التاريخ</th><th class="p-2 sm:p-3 text-right">الصنف</th><th class="p-2 sm:p-3">كمية</th><th class="p-2 sm:p-3">شراء</th><th class="p-2 sm:p-3">بيع</th><th class="p-2 sm:p-3">مورد</th><th class="p-2 sm:p-3">إجراء</th></tr></thead>
+                            <tbody id="purchasesTableBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+<script>
+let editingSaleId = null, editingPurchaseId = null;
+let allSaleProducts = []; // للبحث الذكي
+
+// ==================== Sales Smart Search ====================
+async function onSaleCatChange() {
+    const cat = document.getElementById('sCategory').value;
+    document.getElementById('sProductSearch').value = '';
+    document.getElementById('sProductId').value = '';
+    document.getElementById('sProductName').value = '';
+    document.getElementById('sProductBuy').value = '';
+    document.getElementById('sProductRemaining').value = '';
+    document.getElementById('sProductDropdown').classList.add('hidden');
+    allSaleProducts = [];
+    if (!cat || !userId) return;
+    
+    const snap = await db.collection('users').doc(userId).collection(cat).orderBy('name').get();
+    allSaleProducts = [];
+    snap.forEach(doc => {
+        const d = doc.data();
+        if ((d.remaining || 0) > 0) {
+            allSaleProducts.push({
+                id: doc.id, name: d.name, sellPrice: d.sellPrice || 0, 
+                buyPrice: d.buyPrice || 0, remaining: d.remaining || 0
+            });
+        }
+    });
+}
+
+function showSaleDropdown() {
+    if (allSaleProducts.length === 0) return;
+    filterSaleProducts();
+}
+
+function filterSaleProducts() {
+    const val = document.getElementById('sProductSearch').value.toLowerCase().trim();
+    const div = document.getElementById('sProductDropdown');
+    div.innerHTML = '';
+    if (!val) {
+        // اعرض كل المتاح
+        allSaleProducts.forEach(p => {
+            div.innerHTML += `<div onclick="selectSaleProduct('${p.id}','${p.name}',${p.buyPrice},${p.remaining},${p.sellPrice})">${p.name} <span class="text-gray-400 text-xs">(متبقي: ${p.remaining})</span></div>`;
+        });
+    } else {
+        const filtered = allSaleProducts.filter(p => p.name.toLowerCase().includes(val));
+        if (filtered.length === 0) {
+            div.innerHTML = '<div class="text-gray-500">لا يوجد نتائج</div>';
+        } else {
+            filtered.forEach(p => {
+                div.innerHTML += `<div onclick="selectSaleProduct('${p.id}','${p.name}',${p.buyPrice},${p.remaining},${p.sellPrice})">${p.name} <span class="text-gray-400 text-xs">(متبقي: ${p.remaining})</span></div>`;
+            });
+        }
+    }
+    div.classList.remove('hidden');
+}
+
+function selectSaleProduct(id, name, buyPrice, remaining, sellPrice) {
+    document.getElementById('sProductSearch').value = name;
+    document.getElementById('sProductId').value = id;
+    document.getElementById('sProductName').value = name;
+    document.getElementById('sProductBuy').value = buyPrice;
+    document.getElementById('sProductRemaining').value = remaining;
+    document.getElementById('sPrice').value = sellPrice || '';
+    document.getElementById('sProductDropdown').classList.add('hidden');
+    calcSaleTotal();
+}
+
+// اقفل القائمة لما يضغط برا
+document.addEventListener('click', function(e) {
+    const wrap = document.querySelector('.relative-wrap');
+    if (wrap && !wrap.contains(e.target)) {
+        document.getElementById('sProductDropdown').classList.add('hidden');
+    }
+});
+
+function calcSaleTotal() {
+    const q = parseFloat(document.getElementById('sQty').value) || 0;
+    const p = parseFloat(document.getElementById('sPrice').value) || 0;
+    document.getElementById('sTotalDisplay').textContent = (q * p).toLocaleString() + ' ج.م';
+}
+
+async function saveSale() {
+    const date = document.getElementById('sDate').value;
+    const month = date.slice(0,7);
+    const cat = document.getElementById('sCategory').value;
+    const pid = document.getElementById('sProductId').value;
+    const pname = document.getElementById('sProductName').value;
+    const buyPrice = parseFloat(document.getElementById('sProductBuy').value) || 0;
+    const remaining = parseFloat(document.getElementById('sProductRemaining').value) || 0;
+    const qty = parseFloat(document.getElementById('sQty').value);
+    const price = parseFloat(document.getElementById('sPrice').value);
+    const buyer = document.getElementById('sBuyer').value;
+
+    if (!date || !cat || !pid || !qty || !price) { alert('اكمل البيانات'); return; }
+    if (qty > remaining) { alert('الكمية المطلوبة أكبر من المتبقي! متبقي: ' + remaining); return; }
+
+    const total = qty * price;
+    const profit = (price - buyPrice) * qty;
+    const data = { date, month, category: cat, product: pname, productId: pid, quantity: qty, price, total, profit, buyerType: buyer, createdAt: firebase.firestore.FieldValue.serverTimestamp() };
+
+    if (editingSaleId) {
+        const old = await db.collection('users').doc(userId).collection('sales').doc(editingSaleId).get();
+        const od = old.data();
+        if (od) {
+            await db.collection('users').doc(userId).collection(od.category).doc(od.productId)
+                .update({ sold: firebase.firestore.FieldValue.increment(-od.quantity), remaining: firebase.firestore.FieldValue.increment(od.quantity) });
+        }
+        await db.collection('users').doc(userId).collection('sales').doc(editingSaleId).update(data);
+    } else {
+        await db.collection('users').doc(userId).collection('sales').add(data);
+    }
+    await db.collection('users').doc(userId).collection(cat).doc(pid).update({ sold: firebase.firestore.FieldValue.increment(qty), remaining: firebase.firestore.FieldValue.increment(-qty) });
+    resetSaleForm();
+    loadSalesList();
+}
+
+async function loadSalesList() {
+    if (!userId) return;
+    const snap = await db.collection('users').doc(userId).collection('sales').orderBy('createdAt', 'desc').get();
+    let html = '';
+    snap.forEach(doc => {
+        const d = doc.data();
+        html += `<tr class="border-b"><td class="p-2 sm:p-3">${d.date}</td><td class="p-2 sm:p-3">${d.product}</td><td class="p-2 sm:p-3 text-center">${d.quantity}</td><td class="p-2 sm:p-3 text-center">${d.price}</td><td class="p-2 sm:p-3 text-center font-bold">${d.total}</td><td class="p-2 sm:p-3 text-center text-green-600">${d.profit}</td><td class="p-2 sm:p-3 whitespace-nowrap"><button onclick="editSale('${doc.id}')" class="text-blue-600 hover:underline text-xs ml-1">✏️</button><button onclick="deleteSale('${doc.id}')" class="text-red-600 hover:underline text-xs">🗑️</button></td></tr>`;
+    });
+    document.getElementById('salesTableBody').innerHTML = html || '<tr><td colspan="7" class="p-4 text-center text-gray-500">لا يوجد مبيعات</td></tr>';
+}
+
+async function editSale(id) {
+    const doc = await db.collection('users').doc(userId).collection('sales').doc(id).get();
+    const d = doc.data();
+    document.getElementById('sDate').value = d.date;
+    document.getElementById('sCategory').value = d.category;
+    await onSaleCatChange();
+    // ابحث عن المنتج في allSaleProducts
+    const found = allSaleProducts.find(p => p.id === d.productId);
+    if (found) {
+        selectSaleProduct(found.id, found.name, found.buyPrice, found.remaining + d.quantity, found.sellPrice);
+    } else {
+        // لو المنتج خلص، اعرضه برضه
+        document.getElementById('sProductSearch').value = d.product;
+        document.getElementById('sProductId').value = d.productId;
+        document.getElementById('sProductName').value = d.product;
+        document.getElementById('sProductBuy').value = d.price - (d.profit/d.quantity);
+        document.getElementById('sProductRemaining').value = 99999; // allow edit
+    }
+    document.getElementById('sQty').value = d.quantity;
+    document.getElementById('sPrice').value = d.price;
+    document.getElementById('sBuyer').value = d.buyerType || '';
+    calcSaleTotal();
+    editingSaleId = id;
+}
+
+async function deleteSale(id) {
+    if (!confirm('تأكيد حذف البيعة؟ الكمية هترجع للمخزون')) return;
+    const ref = db.collection('users').doc(userId).collection('sales').doc(id);
+    const d = (await ref.get()).data();
+    if (d) {
+        await db.collection('users').doc(userId).collection(d.category).doc(d.productId)
+            .update({ sold: firebase.firestore.FieldValue.increment(-d.quantity), remaining: firebase.firestore.FieldValue.increment(d.quantity) });
+    }
+    await ref.delete();
+    loadSalesList();
+}
+
+function resetSaleForm() {
+    document.getElementById('sDate').value = new Date().toISOString().split('T')[0];
+    document.getElementById('sCategory').value = '';
+    document.getElementById('sProductSearch').value = '';
+    document.getElementById('sProductId').value = '';
+    document.getElementById('sProductName').value = '';
+    document.getElementById('sProductBuy').value = '';
+    document.getElementById('sProductRemaining').value = '';
+    document.getElementById('sProductDropdown').classList.add('hidden');
+    document.getElementById('sQty').value = '';
+    document.getElementById('sPrice').value = '';
+    document.getElementById('sBuyer').value = '';
+    document.getElementById('sTotalDisplay').textContent = '0 ج.م';
+    allSaleProducts = [];
+    editingSaleId = null;
+}
+
+// ==================== Purchases ====================
+async function loadPurchaseProducts() {
+    const cat = document.getElementById('pCategory').value;
+    const sel = document.getElementById('pExisting');
+    sel.innerHTML = '<option value="">📦 اختر من المخزون (أو اكتب جديد)</option>';
+    if (!cat || !userId) return;
+    const snap = await db.collection('users').doc(userId).collection(cat).orderBy('name').get();
+    snap.forEach(doc => {
+        const d = doc.data();
+        sel.innerHTML += `<option value="${doc.id}|${d.name}|${d.buyPrice || 0}|${d.sellPrice || 0}|${d.mobina || ''}|${d.maxDawr || ''}">${d.name} (شراء: ${d.buyPrice || 0})</option>`;
+    });
+}
+
+function fillPurchaseExisting() {
+    const val = document.getElementById('pExisting').value;
+    if (!val) return;
+    const p = val.split('|');
+    document.getElementById('pNewName').value = p[1];
+    document.getElementById('pBuyPrice').value = p[2];
+    document.getElementById('pSellPrice').value = p[3];
+    document.getElementById('pMobina').value = p[4] || '';
+    document.getElementById('pMaxDawr').value = p[5] || '';
+}
+
+async function savePurchase() {
+    const date = document.getElementById('pDate').value;
+    const month = date.slice(0,7);
+    const cat = document.getElementById('pCategory').value;
+    const existing = document.getElementById('pExisting').value;
+    const newName = document.getElementById('pNewName').value.trim();
+    const qty = parseFloat(document.getElementById('pQty').value);
+    const buyPrice = parseFloat(document.getElementById('pBuyPrice').value);
+    const sellPrice = parseFloat(document.getElementById('pSellPrice').value) || 0;
+    const supplier = document.getElementById('pSupplier').value;
+    const mobina = document.getElementById('pMobina').value;
+    const maxDawr = document.getElementById('pMaxDawr').value;
+    if (!date || !cat || (!existing && !newName) || !qty || !buyPrice) { alert('اكمل البيانات'); return; }
+
+    let pid, pname;
+    if (existing) { pid = existing.split('|')[0]; pname = existing.split('|')[1]; }
+    else {
+        pname = newName;
+        const nd = await db.collection('users').doc(userId).collection(cat).add({ name: newName, mobina, maxDawr, buyPrice, sellPrice, incoming: 0, sold: 0, remaining: 0, cost: 0 });
+        pid = nd.id;
+    }
+
+    const data = { date, month, category: cat, product: pname, productId: pid, quantity: qty, buyPrice, sellPrice, supplier, mobina, maxDawr, createdAt: firebase.firestore.FieldValue.serverTimestamp() };
+
+    if (editingPurchaseId) {
+        const old = await db.collection('users').doc(userId).collection('purchases').doc(editingPurchaseId).get();
+        const od = old.data();
+        if (od) {
+            await db.collection('users').doc(userId).collection(od.category).doc(od.productId)
+                .update({ incoming: firebase.firestore.FieldValue.increment(-od.quantity), remaining: firebase.firestore.FieldValue.increment(-od.quantity) });
+        }
+        await db.collection('users').doc(userId).collection('purchases').doc(editingPurchaseId).update(data);
+    } else {
+        await db.collection('users').doc(userId).collection('purchases').add(data);
+    }
+
+    const invRef = db.collection('users').doc(userId).collection(cat).doc(pid);
+    const invDoc = await invRef.get();
+    const invData = invDoc.data() || {};
+    const newIncoming = (invData.incoming || 0) + qty;
+    const newRemaining = newIncoming - (invData.sold || 0);
+    await invRef.update({
+        incoming: firebase.firestore.FieldValue.increment(qty),
+        remaining: firebase.firestore.FieldValue.increment(qty),
+        buyPrice, sellPrice: sellPrice || invData.sellPrice || 0,
+        mobina: mobina || invData.mobina || '', maxDawr: maxDawr || invData.maxDawr || '',
+        cost: newRemaining * buyPrice
+    });
+    resetPurchaseForm();
+    loadPurchasesList();
+}
+
+async function loadPurchasesList() {
+    if (!userId) return;
+    const snap = await db.collection('users').doc(userId).collection('purchases').orderBy('createdAt', 'desc').get();
+    let html = '';
+    snap.forEach(doc => {
+        const d = doc.data();
+        html += `<tr class="border-b"><td class="p-2 sm:p-3">${d.date}</td><td class="p-2 sm:p-3">${d.product}</td><td class="p-2 sm:p-3 text-center">${d.quantity}</td><td class="p-2 sm:p-3 text-center">${d.buyPrice}</td><td class="p-2 sm:p-3 text-center">${d.sellPrice}</td><td class="p-2 sm:p-3">${d.supplier || '-'}</td><td class="p-2 sm:p-3 whitespace-nowrap"><button onclick="editPurchase('${doc.id}')" class="text-blue-600 hover:underline text-xs ml-1">✏️</button><button onclick="deletePurchase('${doc.id}')" class="text-red-600 hover:underline text-xs">🗑️</button></td></tr>`;
+    });
+    document.getElementById('purchasesTableBody').innerHTML = html || '<tr><td colspan="7" class="p-4 text-center text-gray-500">لا يوجد مشتريات</td></tr>';
+}
+
+async function editPurchase(id) {
+    const doc = await db.collection('users').doc(userId).collection('purchases').doc(id).get();
+    const d = doc.data();
+    document.getElementById('pDate').value = d.date;
+    document.getElementById('pCategory').value = d.category;
+    await loadPurchaseProducts();
+    const opts = document.getElementById('pExisting').options;
+    for (let i = 0; i < opts.length; i++) { if (opts[i].value.includes(d.productId)) { document.getElementById('pExisting').selectedIndex = i; break; } }
+    document.getElementById('pNewName').value = d.product;
+    document.getElementById('pQty').value = d.quantity;
+    document.getElementById('pBuyPrice').value = d.buyPrice;
+    document.getElementById('pSellPrice').value = d.sellPrice;
+    document.getElementById('pSupplier').value = d.supplier || '';
+    document.getElementById('pMobina').value = d.mobina || '';
+    document.getElementById('pMaxDawr').value = d.maxDawr || '';
+    editingPurchaseId = id;
+}
+
+async function deletePurchase(id) {
+    if (!confirm('تأكيد حذف المشتريات؟ الكمية هتنقص من المخزون')) return;
+    const ref = db.collection('users').doc(userId).collection('purchases').doc(id);
+    const d = (await ref.get()).data();
+    if (d) {
+        const invRef = db.collection('users').doc(userId).collection(d.category).doc(d.productId);
+        const invDoc = await invRef.get();
+        const invData = invDoc.data() || {};
+        const newIncoming = (invData.incoming || 0) - d.quantity;
+        const newRemaining = newIncoming - (invData.sold || 0);
+        
+        if (newRemaining <= 0 && newIncoming <= 0) {
+            await invRef.delete();
+        } else {
+            await invRef.update({
+                incoming: firebase.firestore.FieldValue.increment(-d.quantity),
+                remaining: firebase.firestore.FieldValue.increment(-d.quantity),
+                cost: Math.max(0, newRemaining * (invData.buyPrice || d.buyPrice))
+            });
+        }
+    }
+    await ref.delete();
+    loadPurchasesList();
+}
+
+function resetPurchaseForm() {
+    document.getElementById('pDate').value = new Date().toISOString().split('T')[0];
+    document.getElementById('pCategory').value = '';
+    document.getElementById('pExisting').innerHTML = '<option value="">📦 اختر من المخزون (أو اكتب جديد)</option>';
+    document.getElementById('pNewName').value = '';
+    document.getElementById('pQty').value = '';
+    document.getElementById('pBuyPrice').value = '';
+    document.getElementById('pSellPrice').value = '';
+    document.getElementById('pSupplier').value = '';
+    document.getElementById('pMobina').value = '';
+    document.getElementById('pMaxDawr').value = '';
+    editingPurchaseId = null;
+}
+</script>        <!-- -------------------- المخزون -------------------- -->
+        <div id="section-inventory" class="section">
+            <div class="flex flex-wrap gap-3 mb-4">
+                <button onclick="showInvTab('motors')" id="invTab-motors" class="px-4 sm:px-5 py-2 bg-blue-600 text-white rounded-lg font-semibold shadow text-sm sm:text-base">🛠️ المواتير</button>
+                <button onclick="showInvTab('spareParts')" id="invTab-spareParts" class="px-4 sm:px-5 py-2 bg-white text-gray-700 rounded-lg font-semibold shadow text-sm sm:text-base">🔧 قطع الغيار</button>
+            </div>
+            <div class="bg-white p-3 sm:p-4 rounded-xl shadow-md mb-4 flex gap-3">
+                <input type="text" id="invSearch" placeholder="🔍 ابحث عن منتج..." oninput="loadInventory()" class="flex-1 p-2 sm:p-3 border rounded-lg focus:ring-2 focus:ring-blue-200 outline-none text-sm">
+                <button onclick="document.getElementById('invSearch').value=''; loadInventory()" class="px-3 sm:px-4 py-2 bg-gray-200 rounded-lg hover:bg-gray-300 text-xs sm:text-sm">مسح</button>
+            </div>
+            <div id="inv-motors" class="bg-white rounded-xl shadow-md overflow-hidden">
+                <div class="p-3 sm:p-4 bg-blue-50 border-b"><h2 class="font-bold text-blue-800 text-sm sm:text-base">📦 مخزن المواتير</h2></div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-xs sm:text-sm min-w-[700px]">
+                        <thead class="bg-gray-50"><tr><th class="p-2 sm:p-3 text-right">الاسم</th><th class="p-2 sm:p-3">الموبينة</th><th class="p-2 sm:p-3">أقصى دور</th><th class="p-2 sm:p-3">شراء</th><th class="p-2 sm:p-3">بيع</th><th class="p-2 sm:p-3">وارد</th><th class="p-2 sm:p-3">مباع</th><th class="p-2 sm:p-3">متبقي</th><th class="p-2 sm:p-3">تكلفة</th></tr></thead>
+                        <tbody id="motorsTableBody"></tbody>
+                    </table>
+                </div>
+            </div>
+            <div id="inv-spareParts" class="bg-white rounded-xl shadow-md overflow-hidden hidden">
+                <div class="p-3 sm:p-4 bg-green-50 border-b"><h2 class="font-bold text-green-800 text-sm sm:text-base">📦 مخزن قطع الغيار</h2></div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-xs sm:text-sm min-w-[700px]">
+                        <thead class="bg-gray-50"><tr><th class="p-2 sm:p-3 text-right">الاسم</th><th class="p-2 sm:p-3">الموبينة</th><th class="p-2 sm:p-3">أقصى دور</th><th class="p-2 sm:p-3">شراء</th><th class="p-2 sm:p-3">بيع</th><th class="p-2 sm:p-3">وارد</th><th class="p-2 sm:p-3">مباع</th><th class="p-2 sm:p-3">متبقي</th><th class="p-2 sm:p-3">تكلفة</th></tr></thead>
+                        <tbody id="partsTableBody"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- -------------------- التقارير -------------------- -->
+        <div id="section-reports" class="section">
+            <div class="bg-white p-4 sm:p-5 rounded-xl shadow-md mb-4 sm:mb-6">
+                <h2 class="text-base sm:text-lg font-bold text-gray-800 mb-4">📊 فلترة التقرير</h2>
+                <div class="flex flex-wrap gap-3 sm:gap-4 items-end">
+                    <div>
+                        <label class="block text-xs sm:text-sm text-gray-600 mb-1">نوع التقرير</label>
+                        <select id="rType" class="p-2 border rounded-lg focus:ring-2 focus:ring-purple-200 outline-none text-sm" onchange="toggleReportType()">
+                            <option value="month">شهري</option>
+                            <option value="year">سنوي</option>
+                        </select>
+                    </div>
+                    <div id="rMonthWrap">
+                        <label class="block text-xs sm:text-sm text-gray-600 mb-1">الشهر</label>
+                        <input type="month" id="rMonth" class="p-2 border rounded-lg focus:ring-2 focus:ring-purple-200 outline-none text-sm">
+                    </div>
+                    <div id="rYearWrap" class="hidden">
+                        <label class="block text-xs sm:text-sm text-gray-600 mb-1">السنة</label>
+                        <input type="number" id="rYear" class="p-2 border rounded-lg focus:ring-2 focus:ring-purple-200 outline-none text-sm" min="2020" max="2099">
+                    </div>
+                    <div>
+                        <label class="block text-xs sm:text-sm text-gray-600 mb-1">القسم</label>
+                        <select id="rCategory" class="p-2 border rounded-lg focus:ring-2 focus:ring-purple-200 outline-none text-sm"><option value="all">الكل</option><option value="motors">مواتير</option><option value="spareParts">قطع غيار</option></select>
+                    </div>
+                    <button onclick="generateReport()" class="px-4 sm:px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-semibold shadow text-sm sm:text-base">🔍 عرض التقرير</button>
+                    <button onclick="exportPDF()" class="px-4 sm:px-6 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 font-semibold shadow text-sm sm:text-base">📄 تصدير PDF</button>
+                </div>
+            </div>
+            <div id="reportResult" class="hidden">
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4 mb-4 sm:mb-6">
+                    <div class="bg-white p-4 sm:p-5 rounded-xl shadow-md border-r-4 border-blue-500"><p class="text-gray-500 text-xs sm:text-sm">إجمالي المبيعات</p><p class="text-lg sm:text-2xl font-bold text-blue-600 mt-1" id="rTotalSales">0 ج.م</p></div>
+                    <div class="bg-white p-4 sm:p-5 rounded-xl shadow-md border-r-4 border-green-500"><p class="text-gray-500 text-xs sm:text-sm">إجمالي المشتريات</p><p class="text-lg sm:text-2xl font-bold text-green-600 mt-1" id="rTotalPurchases">0 ج.م</p></div>
+                    <div class="bg-white p-4 sm:p-5 rounded-xl shadow-md border-r-4 border-purple-500"><p class="text-gray-500 text-xs sm:text-sm">إجمالي الربح</p><p class="text-lg sm:text-2xl font-bold text-purple-600 mt-1" id="rTotalProfit">0 ج.م</p></div>
+                </div>
+                <div class="bg-white p-4 sm:p-5 rounded-xl shadow-md">
+                    <h3 class="font-bold text-gray-700 mb-3 text-sm sm:text-base">تفاصيل المبيعات</h3>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-xs sm:text-sm min-w-[500px]">
+                            <thead class="bg-gray-50"><tr><th class="p-2 sm:p-3 text-right">التاريخ</th><th class="p-2 sm:p-3 text-right">الصنف</th><th class="p-2 sm:p-3">القسم</th><th class="p-2 sm:p-3">كمية</th><th class="p-2 sm:p-3">إجمالي</th><th class="p-2 sm:p-3">الربح</th></tr></thead>
+                            <tbody id="reportDetailsBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    </div>
+</main>
+</div>
+
+<script>
+let reportRows = [];
+
+function toggleReportType() {
+    const type = document.getElementById('rType').value;
+    document.getElementById('rMonthWrap').classList.toggle('hidden', type !== 'month');
+    document.getElementById('rYearWrap').classList.toggle('hidden', type !== 'year');
+}
+
+// ==================== Inventory ====================
+async function loadInventory() {
+    if (!userId) return;
+    const search = document.getElementById('invSearch').value.trim().toLowerCase();
+    
+    const mSnap = await db.collection('users').doc(userId).collection('motors').orderBy('name').get();
+    let mh = '';
+    mSnap.forEach(doc => {
+        const d = doc.data();
+        if (search && !d.name.toLowerCase().includes(search)) return;
+        let cls = '';
+        if (d.remaining === 0) cls = 'stock-zero';
+        else if (d.remaining <= 3) cls = 'stock-low';
+        mh += `<tr class="border-b ${cls}"><td class="p-2 sm:p-3">${d.name}</td><td class="p-2 sm:p-3"><input type="text" value="${d.mobina || ''}" onchange="updateInvField('motors','${doc.id}','mobina',this.value)" class="w-16 sm:w-24 p-1 border rounded text-center text-xs sm:text-sm"></td><td class="p-2 sm:p-3"><input type="text" value="${d.maxDawr || ''}" onchange="updateInvField('motors','${doc.id}','maxDawr',this.value)" class="w-16 sm:w-24 p-1 border rounded text-center text-xs sm:text-sm"></td><td class="p-2 sm:p-3 text-center">${d.buyPrice || 0}</td><td class="p-2 sm:p-3 text-center"><input type="number" value="${d.sellPrice || 0}" onchange="updateInvField('motors','${doc.id}','sellPrice',this.value)" class="w-16 sm:w-20 p-1 border rounded text-center text-xs sm:text-sm"></td><td class="p-2 sm:p-3 text-center">${d.incoming || 0}</td><td class="p-2 sm:p-3 text-center">${d.sold || 0}</td><td class="p-2 sm:p-3 text-center font-bold">${d.remaining || 0}</td><td class="p-2 sm:p-3 text-center">${d.cost || 0}</td></tr>`;
+    });
+    document.getElementById('motorsTableBody').innerHTML = mh || '<tr><td colspan="9" class="p-4 text-center text-gray-500">لا يوجد مواتير</td></tr>';
+
+    const pSnap = await db.collection('users').doc(userId).collection('spareParts').orderBy('name').get();
+    let ph = '';
+    pSnap.forEach(doc => {
+        const d = doc.data();
+        if (search && !d.name.toLowerCase().includes(search)) return;
+        let cls = '';
+        if (d.remaining === 0) cls = 'stock-zero';
+        else if (d.remaining <= 3) cls = 'stock-low';
+        ph += `<tr class="border-b ${cls}"><td class="p-2 sm:p-3">${d.name}</td><td class="p-2 sm:p-3"><input type="text" value="${d.mobina || ''}" onchange="updateInvField('spareParts','${doc.id}','mobina',this.value)" class="w-16 sm:w-24 p-1 border rounded text-center text-xs sm:text-sm"></td><td class="p-2 sm:p-3"><input type="text" value="${d.maxDawr || ''}" onchange="updateInvField('spareParts','${doc.id}','maxDawr',this.value)" class="w-16 sm:w-24 p-1 border rounded text-center text-xs sm:text-sm"></td><td class="p-2 sm:p-3 text-center">${d.buyPrice || 0}</td><td class="p-2 sm:p-3 text-center"><input type="number" value="${d.sellPrice || 0}" onchange="updateInvField('spareParts','${doc.id}','sellPrice',this.value)" class="w-16 sm:w-20 p-1 border rounded text-center text-xs sm:text-sm"></td><td class="p-2 sm:p-3 text-center">${d.incoming || 0}</td><td class="p-2 sm:p-3 text-center">${d.sold || 0}</td><td class="p-2 sm:p-3 text-center font-bold">${d.remaining || 0}</td><td class="p-2 sm:p-3 text-center">${d.cost || 0}</td></tr>`;
+    });
+    document.getElementById('partsTableBody').innerHTML = ph || '<tr><td colspan="9" class="p-4 text-center text-gray-500">لا يوجد قطع غيار</td></tr>';
+}
+
+function showInvTab(tab) {
+    document.getElementById('inv-motors').classList.toggle('hidden', tab !== 'motors');
+    document.getElementById('inv-spareParts').classList.toggle('hidden', tab !== 'spareParts');
+    document.getElementById('invTab-motors').className = tab === 'motors' ? 'px-4 sm:px-5 py-2 bg-blue-600 text-white rounded-lg font-semibold shadow text-sm sm:text-base' : 'px-4 sm:px-5 py-2 bg-white text-gray-700 rounded-lg font-semibold shadow text-sm sm:text-base';
+    document.getElementById('invTab-spareParts').className = tab === 'spareParts' ? 'px-4 sm:px-5 py-2 bg-green-600 text-white rounded-lg font-semibold shadow text-sm sm:text-base' : 'px-4 sm:px-5 py-2 bg-white text-gray-700 rounded-lg font-semibold shadow text-sm sm:text-base';
+}
+
+async function updateInvField(cat, id, field, value) {
+    const update = {};
+    update[field] = field === 'sellPrice' || field === 'buyPrice' ? parseFloat(value) : value;
+    await db.collection('users').doc(userId).collection(cat).doc(id).update(update);
+    alert('✅ تم التحديث');
+}
+
+// ==================== Reports ====================
+async function generateReport() {
+    if (!userId) return;
+    const type = document.getElementById('rType').value;
+    const cat = document.getElementById('rCategory').value;
+    let filterFn = null;
+    let label = '';
+
+    if (type === 'month') {
+        const month = document.getElementById('rMonth').value;
+        if (!month) { alert('اختر الشهر'); return; }
+        filterFn = (d) => d.month === month;
+        label = month;
+    } else {
+        const year = document.getElementById('rYear').value;
+        if (!year) { alert('اختر السنة'); return; }
+        filterFn = (d) => d.month && d.month.startsWith(year);
+        label = year;
+    }
+
+    let salesTotal = 0, purTotal = 0, profitTotal = 0;
+    reportRows = [];
+    let detailsHtml = '';
+
+    const sSnap = await db.collection('users').doc(userId).collection('sales').get();
+    sSnap.forEach(doc => {
+        const d = doc.data();
+        if (!filterFn(d)) return;
+        if (cat !== 'all' && d.category !== cat) return;
+        salesTotal += d.total || 0;
+        profitTotal += d.profit || 0;
+        reportRows.push(d);
+        const cname = d.category === 'motors' ? 'مواتير' : 'قطع غيار';
+        detailsHtml += `<tr class="border-b"><td class="p-2 sm:p-3">${d.date}</td><td class="p-2 sm:p-3">${d.product}</td><td class="p-2 sm:p-3">${cname}</td><td class="p-2 sm:p-3 text-center">${d.quantity}</td><td class="p-2 sm:p-3 text-center">${d.total}</td><td class="p-2 sm:p-3 text-center text-green-600">${d.profit}</td></tr>`;
+    });
+
+    const pSnap = await db.collection('users').doc(userId).collection('purchases').get();
+    pSnap.forEach(doc => {
+        const d = doc.data();
+        if (!filterFn(d)) return;
+        if (cat !== 'all' && d.category !== cat) return;
+        purTotal += (d.quantity * d.buyPrice) || 0;
+    });
+
+    document.getElementById('rTotalSales').textContent = salesTotal.toLocaleString() + ' ج.م';
+    document.getElementById('rTotalPurchases').textContent = purTotal.toLocaleString() + ' ج.م';
+    document.getElementById('rTotalProfit').textContent = profitTotal.toLocaleString() + ' ج.م';
+    document.getElementById('reportDetailsBody').innerHTML = detailsHtml || '<tr><td colspan="6" class="p-4 text-center text-gray-500">لا يوجد بيانات</td></tr>';
+    document.getElementById('reportResult').classList.remove('hidden');
+}
+
+async function exportPDF() {
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF();
+    const type = document.getElementById('rType').value;
+    const label = type === 'month' ? document.getElementById('rMonth').value : document.getElementById('rYear').value;
+    
+    doc.setFont('helvetica');
+    doc.setFontSize(18);
+    doc.text('Moto Shop Report', 105, 20, { align: 'center' });
+    doc.setFontSize(12);
+    doc.text(`Period: ${label}`, 105, 30, { align: 'center' });
+    doc.text(`Sales: ${document.getElementById('rTotalSales').textContent}`, 105, 45, { align: 'center' });
+    doc.text(`Purchases: ${document.getElementById('rTotalPurchases').textContent}`, 105, 55, { align: 'center' });
+    doc.text(`Profit: ${document.getElementById('rTotalProfit').textContent}`, 105, 65, { align: 'center' });
+    doc.text('Details:', 20, 80);
+    let y = 90;
+    reportRows.forEach(d => {
+        if (y > 270) { doc.addPage(); y = 20; }
+        doc.text(`${d.date} | ${d.product} | Qty: ${d.quantity} | Total: ${d.total} | Profit: ${d.profit}`, 20, y);
+        y += 8;
+    });
+    doc.save(`report-${label}.pdf`);
+}
+
+// Init defaults
+document.getElementById('sDate').value = new Date().toISOString().split('T')[0];
+document.getElementById('pDate').value = new Date().toISOString().split('T')[0];
+document.getElementById('rMonth').value = new Date().toISOString().slice(0,7);
+document.getElementById('rYear').value = new Date().getFullYear();
+</script>
+</body>
+</html>
